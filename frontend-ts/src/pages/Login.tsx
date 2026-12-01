@@ -52,6 +52,9 @@ const formatWait = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padSta
 // How long the stamp gets to land on the ticket before the curtain closes.
 const STAMP_BEAT_MS = 750;
 
+const LEDE =
+  'Report IT problems, book event coverage, order digital and print materials, and follow each request to done.';
+
 const CREDIT = '© 2026 Dave Shadrach B. Lannu · v1.0.0';
 
 function Icon({ d, size = 18 }: { d: string; size?: number }) {
@@ -95,6 +98,9 @@ function Login() {
   const reduceMotion = useReducedMotion();
   // Waits for the safe dial (or the sign-out fade) to open before the entrance plays.
   const d = useRevealDelay('login');
+  // The headline and the line under it keep scrambling while the cursor is on them.
+  const [headlineHover, setHeadlineHover] = useState(false);
+  const [ledeHover, setLedeHover] = useState(false);
 
   useEffect(() => {
     if (searchParams.get('expired') === '1') {
@@ -201,15 +207,15 @@ function Login() {
           >
             Municipality of Solano, Nueva Vizcaya
           </motion.p>
-          <h1 className="login-headline" aria-label="Welcome back.">
+          <h1 className="login-headline" aria-label="Welcome back." onMouseEnter={() => setHeadlineHover(true)} onMouseLeave={() => setHeadlineHover(false)}>
             <span className="login-line" aria-hidden="true">
               <motion.span custom={d + 0.05} variants={rise} initial="hidden" animate="visible">
-                <DecodeText text="Welcome" delay={d + 0.05} duration={0.85} />
+                <DecodeText text="Welcome" delay={d + 0.05} duration={0.85} scrambling={headlineHover} />
               </motion.span>
             </span>
             <span className="login-line" aria-hidden="true">
               <motion.span custom={d + 0.15} variants={rise} initial="hidden" animate="visible">
-                <span className="login-highlight"><DecodeText text="back." delay={d + 0.3} duration={0.6} /></span>
+                <DecodeText text="back." delay={d + 0.3} duration={0.6} scrambling={headlineHover} />
               </motion.span>
             </span>
           </h1>
@@ -218,8 +224,11 @@ function Login() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, delay: d + 0.5, ease: EASE_OUT }}
+            onMouseEnter={() => setLedeHover(true)}
+            onMouseLeave={() => setLedeHover(false)}
           >
-            Report IT problems, book event coverage, order digital and print materials, and follow each request to done.
+            <span className="sr-only">{LEDE}</span>
+            <span aria-hidden="true"><DecodeText text={LEDE} delay={0} duration={0.9} scrambling={ledeHover} skipIntro /></span>
           </motion.p>
 
           <motion.ul

@@ -216,13 +216,20 @@
   color: transparent;
 }
 
+/* line-height: normal makes the glyph's box match the letter's, and top moves its smaller text down
+   onto the letter's baseline. With the headline's tight line-height the old top-aligned glyph sat
+   above the line and its top was clipped by .login-line's overflow. */
 .dc-glyph {
   position: absolute;
   left: 0;
   right: 0;
-  top: 0;
-  text-align: center;
-  font-size: 0.86em;
+  top: 0.15em;
+  /* Flex centring stays centred when the glyph is wider than its letter (text-align would
+     overflow it to the right only). */
+  display: flex;
+  justify-content: center;
+  font-size: 0.86em; /* GLYPH_SCALE in Entrance.tsx */
+  line-height: normal;
   letter-spacing: 0;
   color: var(--lg-cobalt);
   opacity: 0.85;
