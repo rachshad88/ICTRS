@@ -130,11 +130,16 @@ also calls its own route `POST /api/rating/rate?code=...` (`backend-ts/src/route
 checks the user is signed in, owns the request and that it is `DONE`, then the ITRS server sends:
 
 ```
-POST http://192.168.110.141:5001/api/itrs/ticket?code=IT-2026-0042
+POST http://192.168.110.141:5001/api/itrs/ticket
 X-ITRS-Key: <ITRS_KEY>
+Content-Type: application/json
 Accept: application/json
-(no body)
+
+{ "code": "IT-2026-0042", "full_name": "Juan Santos Dela Cruz", "contact_number": "09171234567" }
 ```
+
+`full_name` is the requester's first, middle and last name joined with spaces, and `contact_number` is
+theirs too, both from their ITRS account (`""` when ITRS has none), so the CSF can fill its form.
 
 The CSF makes a ticket for that code, so its form accepts it without checking it again. The CSF trusts
 the call only when it comes from `192.168.110.28` (read from the connection, not `req.ip`) with the right

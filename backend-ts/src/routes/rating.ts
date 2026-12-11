@@ -22,13 +22,31 @@ const COLLECTIONS: Record<string, string> = {
 
 type CsfResult = { reached: boolean; status?: number; body?: unknown; reason?: string };
 
-async function sendCodeToCsf(code: string): Promise<CsfResult> {
+/** Who asked for the request, sent with the code so the CSF can fill its form. '' when ITRS has none. */
+type Requester = { full_name: string; contact_number: string };
+
+async function requesterDetails(userId: string): Promise<Requester> {
+  const u = await db.collection('users').findOne(
+    { _id: new ObjectId(userId) },
+    { projection: { first_name: 1, middle_name: 1, last_name: 1, contact_number: 1 } },
+  );
+  // First, middle and last name joined with spaces, skipping any that are empty.
+  const full_name = [u?.first_name, u?.middle_name, u?.last_name]
+    .map((part) => String(part ?? '').trim())
+    .filter(Boolean)
+    .join(' ');
+  return { full_name, contact_number: String(u?.contact_number ?? '').trim() };
+}
+
+async function sendCodeToCsf(code: string, requester: Requester): Promise<CsfResult> {
   const key = process.env.ITRS_KEY;
   if (!key) return { reached: false, reason: 'ITRS_KEY is not set in backend-ts/.env' };
   try {
-    const res = await fetch(`${CSF_TICKET_URL}?${new URLSearchParams({ code })}`, {
+    // A JSON body: { code, full_name, contact_number }.
+    const res = await fetch(CSF_TICKET_URL, {
       method: 'POST',
-      headers: { Accept: 'application/json', 'X-ITRS-Key': key },
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-ITRS-Key': key },
+      body: JSON.stringify({ code, ...requester }),
       signal: AbortSignal.timeout(CSF_TIMEOUT_MS),
     });
     const text = await res.text();
@@ -43,8 +61,8 @@ async function sendCodeToCsf(code: string): Promise<CsfResult> {
 }
 
 // POST /api/rating/rate?code=IT-2026-0042: the Rate button was clicked. The code comes in the query
-// string, not the body. Only the requester can rate, and only a finished (DONE) request; then this
-// server sends the code to the CSF, which makes a ticket for it. The rating itself is made on the
+// string. Only the requester can rate, and only a finished (DONE) request; then this server sends the
+// code to the CSF in a JSON body, and the CSF makes a ticket for it. The rating itself is made on the
 // CSF's form, which sets RATED in the shared rating database (utils/ratingSync.ts).
 router.post('/rate', isAuthenticated, async (req: AuthenticatedRequest, res: Response) => {
   const code = typeof req.query.code === 'string' ? req.query.code.trim().toUpperCase() : '';
@@ -71,7 +89,8 @@ router.post('/rate', isAuthenticated, async (req: AuthenticatedRequest, res: Res
       return;
     }
 
-    const csf = await sendCodeToCsf(code);
+    // The requester is the signed-in user: the request was found by created_by above.
+    const csf = await sendCodeToCsf(code, await requesterDetails(req.user!.user_id));
     res.json({ ok: true, request_code: code, status: 'DONE', csf });
   } catch (error) {
     console.error('Rate request error:', error);
