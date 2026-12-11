@@ -29,6 +29,7 @@ import fileRoutes from './routes/files';
 import auditRoutes from './routes/audit';
 import notificationRoutes from './routes/notifications';
 import csfRoutes from './routes/csf_route';
+import ratingRoutes from './routes/rating';
 import dashboardRoutes from './routes/dashboard';
 import overviewRoutes from './routes/overview';
 import signatoryRoutes from './routes/signatories';
@@ -237,6 +238,8 @@ app.use('/api/files', fileRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/csf', csfRoutes);
+// The Rate button: checks the request, then sends its code to the CSF (routes/rating.ts).
+app.use('/api/rating', ratingRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/overview', overviewRoutes);
 app.use('/api/signatories', signatoryRoutes);

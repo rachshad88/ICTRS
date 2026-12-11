@@ -117,6 +117,29 @@ await db.collection('requests').updateOne({ request_code: code, status: 'DONE' }
 
 Use exactly `RATED` (capitals). Don't use `upsert`; `rating_app` can't add rows.
 
+**The Rate call: ITRS sends the code to the CSF.** When the client clicks Rate, ITRS opens the form and
+also calls its own route `POST /api/rating/rate?code=...` (`backend-ts/src/routes/rating.ts`). That route
+checks the user is signed in, owns the request and that it is `DONE`, then the ITRS server sends:
+
+```
+POST http://192.168.110.141:5001/api/itrs/ticket?code=IT-2026-0042
+X-ITRS-Key: <ITRS_KEY>
+Accept: application/json
+(no body)
+```
+
+The CSF makes a ticket for that code, so its form accepts it without checking it again. The CSF trusts
+the call only when it comes from `192.168.110.28` (read from the connection, not `req.ip`) with the right
+`X-ITRS-Key`. ITRS calls port 5001 directly, because through the CSF's nginx every caller looks like
+127.0.0.1.
+
+- `ITRS_KEY` is in `backend-ts/.env` (a 64-character secret). The CSF's `.env` needs the same value; hand
+  it over privately, never in the repo or a chat. Without it ITRS does not send the code.
+- `CSF_TICKET_URL` in `backend-ts/.env` overrides the address above.
+- If the CSF does not answer within 3 seconds, the route still answers the button and the form still opens;
+  `pm2 logs backend` shows `Rate: could not reach the CSF`.
+
+
 The same queries in the mongo shell, for checking by hand:
 ```
 db.requests.find({ status: 'DONE' }).limit(5)
