@@ -43,13 +43,20 @@ This page is for setting it up (ITRS admin) and for whoever builds the CSF.
 |---|---|---|
 | `request_code` | `"IT-2026-0042"` | The code the client sees. Unique. |
 | `status` | `"DONE"` | `DONE` (finished, not rated yet) or `RATED` (set by the CSF) |
+| `first_name` | `"Juan"` | The requester's first name, from their ITRS account |
+| `middle_name` | `"Santos"` | Their middle name (`""` if none) |
+| `last_name` | `"Dela Cruz"` | Their last name |
+| `contact_number` | `"09171234567"` | The contact number on their ITRS account (`""` if none) |
 
-Nothing else is stored there: no names, offices or request details.
+The name and contact number let the CSF fill its form for the client. Nothing else is stored there: no
+offices or request details. These are personal data: the CSF should use them only to fill the form.
 
 - **ITRS** adds a row the moment a request is completed (IT: when the IT admin approves the MOV; media: when
   the staff member completes it). At startup and every 10 minutes it also adds any completed request that is
   missing, which is how requests finished before the link existed got their rows.
-- **ITRS only ever adds rows.** It never changes a row that is there, so it can't undo the CSF's `RATED`.
+- **ITRS only adds rows and writes the requester's details.** It never writes `status` on a row that is
+  there, so it can't undo the CSF's `RATED`. Rows from before the details were copied get them on the next
+  10-minute pass, as long as the request is still `DONE`.
 - **An IT request the client reopens** ("still not fixed") has its row taken out while it is still `DONE`, so it
   can't be rated while being worked on again. Finishing it adds the row back.
 - **ITRS only takes a request from DONE to RATED.** Any other value the CSF writes is ignored.
@@ -65,7 +72,8 @@ ITRS never reads or writes here. The CSF decides its shape, for example
 | `itrs_app` (defined in `itrs`) | ITRS backend, nightly backup | read and write all of `itrs_rating` |
 | `rating_app` (defined in `itrs_rating`) | CSF | **read and update** `requests` (it can't add or delete rows); read, insert, update, delete and index `ratings` |
 
-`rating_app` cannot see the main `itrs` database (users, request details, audit log).
+`rating_app` cannot see the main `itrs` database (users, request details, audit log). It does see the name
+and contact number of each finished request's requester in `requests`.
 
 ## Setup (ITRS admin, once)
 

@@ -7,12 +7,14 @@ import { getIO } from '../config/socket';
  * (default "itrs_rating"). See deploy/RATING_DB.md.
  *
  *  1. When a request is completed, ITRS copies it into `requests` there as { request_code, status: 'DONE' }
+ *     plus the requester's first_name, middle_name, last_name and contact_number, for the CSF's form
  *     (copyCompleted, right after finishing; backfillCompleted at startup and every BACKFILL_MS, which also
  *     copies requests finished before this existed and repairs a missed write).
  *  2. After the client rates it, the CSF sets that row's status to 'RATED'.
  *  3. ITRS checks for rated rows every PULL_MS (pullRatings) and marks its own request RATED.
  *
- * ITRS only ever inserts rows ($setOnInsert), so it never undoes the CSF's 'RATED'. And it only takes a
+ * ITRS only inserts rows and writes the requester's details; it never writes `status` on a row that is there
+ * ($setOnInsert), so it never undoes the CSF's 'RATED'. And it only takes a
  * request from DONE to RATED, whatever else the CSF might write. Failures are logged and swallowed: the
  * link must never break finishing a request.
  */
@@ -49,10 +51,40 @@ export function ratingTypeFor(collectionName: string): string | undefined {
   return REQUEST_TYPES[collectionName];
 }
 
-/** A request's row in the rating database: its code and status, nothing else. */
+/**
+ * A request's row in the rating database: its code and status, and who asked for it, so the CSF can
+ * fill the client's name and contact number in its form.
+ */
 export interface RatingCopy {
   request_code: string;
   status: 'DONE' | 'RATED' | string;
+  first_name?: string;
+  middle_name?: string;
+  last_name?: string;
+  contact_number?: string;
+}
+
+/** The requester's details copied with each row. Strings always, '' when ITRS has none. */
+type Requester = Required<Pick<RatingCopy, 'first_name' | 'middle_name' | 'last_name' | 'contact_number'>>;
+
+/** The requester details of these users, by user id. */
+async function requestersById(ids: unknown[]): Promise<Map<string, Requester>> {
+  const userIds = [...new Set(ids.filter((id): id is ObjectId => id instanceof ObjectId).map(String))].map((id) => new ObjectId(id));
+  const out = new Map<string, Requester>();
+  if (userIds.length === 0) return out;
+  const users = db.collection('users').find(
+    { _id: { $in: userIds } },
+    { projection: { first_name: 1, middle_name: 1, last_name: 1, contact_number: 1 } },
+  );
+  for await (const u of users) {
+    out.set(String(u._id), {
+      first_name: String(u.first_name ?? '').trim(),
+      middle_name: String(u.middle_name ?? '').trim(),
+      last_name: String(u.last_name ?? '').trim(),
+      contact_number: String(u.contact_number ?? '').trim(),
+    });
+  }
+  return out;
 }
 
 let disabledLogged = false;
@@ -77,10 +109,12 @@ function logFailure(action: string, error: unknown) {
   console.error(`Rating sync: ${action} failed:`, error);
 }
 
-const insertOnly = (request_code: string): AnyBulkWriteOperation<RatingCopy> => ({
+// Adds the row if it is missing ($setOnInsert, so a status the CSF set is never undone) and writes the
+// requester's details, which are not the CSF's to change.
+const copyRow = (request_code: string, requester?: Requester): AnyBulkWriteOperation<RatingCopy> => ({
   updateOne: {
     filter: { request_code },
-    update: { $setOnInsert: { request_code, status: 'DONE' } },
+    update: { $setOnInsert: { request_code, status: 'DONE' }, ...(requester ? { $set: requester } : {}) },
     upsert: true,
   },
 });
@@ -91,9 +125,10 @@ export async function copyCompleted(collectionName: string, requestId: string | 
   if (!target || !requestId || !REQUEST_TYPES[collectionName]) return;
   try {
     const _id = typeof requestId === 'string' ? new ObjectId(requestId) : requestId;
-    const request = await db.collection(collectionName).findOne({ _id, status: 'DONE' }, { projection: { request_code: 1 } });
+    const request = await db.collection(collectionName).findOne({ _id, status: 'DONE' }, { projection: { request_code: 1, created_by: 1 } });
     if (!request?.request_code) return;
-    await target.collection<RatingCopy>(COPIES).bulkWrite([insertOnly(request.request_code)]);
+    const requester = (await requestersById([request.created_by])).get(String(request.created_by));
+    await target.collection<RatingCopy>(COPIES).bulkWrite([copyRow(request.request_code, requester)]);
     disabledLogged = false;
   } catch (error) {
     logFailure(`copying ${collectionName} ${String(requestId)}`, error);
@@ -121,18 +156,29 @@ export async function backfillCompleted(): Promise<void> {
   try {
     const copies = target.collection<RatingCopy>(COPIES);
     await copies.createIndex({ request_code: 1 }, { unique: true });
-    const have = new Set<string>();
-    for await (const row of copies.find({}, { projection: { _id: 0, request_code: 1 } })) have.add(row.request_code);
+    // Rows there, and whether they already carry the requester's details (rows from before the details
+    // were copied don't).
+    const hasDetails = new Map<string, boolean>();
+    for await (const row of copies.find({}, { projection: { _id: 0, request_code: 1, first_name: 1 } })) {
+      hasDetails.set(row.request_code, typeof row.first_name === 'string');
+    }
 
-    const ops: AnyBulkWriteOperation<RatingCopy>[] = [];
+    // Finished requests whose row is missing or has no details yet.
+    const todo: { code: string; createdBy: unknown }[] = [];
     for (const collectionName of Object.keys(REQUEST_TYPES)) {
-      for await (const r of db.collection(collectionName).find({ status: 'DONE' }, { projection: { request_code: 1 } })) {
-        if (r.request_code && !have.has(r.request_code)) ops.push(insertOnly(r.request_code));
+      for await (const r of db.collection(collectionName).find({ status: 'DONE' }, { projection: { request_code: 1, created_by: 1 } })) {
+        if (r.request_code && hasDetails.get(r.request_code) !== true) todo.push({ code: r.request_code, createdBy: r.created_by });
       }
     }
-    if (ops.length > 0) {
+    if (todo.length > 0) {
+      const requesters = await requestersById(todo.map((t) => t.createdBy));
+      const ops = todo.map((t) => copyRow(t.code, requesters.get(String(t.createdBy))));
       await copies.bulkWrite(ops, { ordered: false });
-      console.log(`Rating sync: copied ${ops.length} completed request(s) into "${RATING_DB}"`);
+      const added = todo.filter((t) => !hasDetails.has(t.code)).length;
+      const detailed = todo.filter((t) => hasDetails.has(t.code) && requesters.has(String(t.createdBy))).length;
+      if (added > 0 || detailed > 0) {
+        console.log(`Rating sync: copied ${added} completed request(s) into "${RATING_DB}", added requester details to ${detailed}`);
+      }
     }
     disabledLogged = false;
   } catch (error) {
