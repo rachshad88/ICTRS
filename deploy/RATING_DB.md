@@ -22,7 +22,9 @@ This page is for setting it up (ITRS admin) and for whoever builds the CSF.
         |
         v
  Browser opens the CSF:
-   <VITE_RATING_SYSTEM_URL>?request_id=6abca368...&request_code=IT-2026-0042&type=it_request
+   http://192.168.110.141/create-feedback?code=IT-2026-0042&request_code=IT-2026-0042&request_id=6abca368...&type=it_request
+        |
+ CSF fills its queue number field from `code`, so the client doesn't type it
         |
         v
  CSF looks the code up in requests: status DONE?  -> show the form
@@ -85,8 +87,8 @@ ITRS never reads or writes here. The CSF decides its shape, for example
      ```
      MongoDB runs in Docker, which publishes the port past ufw, so a `ufw allow` rule has no effect on it
      (see "Remote admin access to MongoDB" in `deploy/README.md`). Allowed now: `192.168.110.19` (rating
-     system) and `192.168.3.16` (CSF developer). The connection is not encrypted, so keep it on the office LAN.
-4. **Point the Rate button at the CSF** if it is not `http://192.168.110.19/`: set
+     system) and `192.168.110.141` (rating system). The connection is not encrypted, so keep it on the office LAN.
+4. **Point the Rate button at the CSF** if it is not `http://192.168.110.141/create-feedback`: set
    `VITE_RATING_SYSTEM_URL=http://<host>/<path>` in `frontend-ts/.env` and redeploy the frontend.
 
 ## For the CSF developer
@@ -96,7 +98,8 @@ ITRS never reads or writes here. The CSF decides its shape, for example
 mongodb://rating_app:<password>@<ITRS server, e.g. 192.168.110.28>:27017/itrs_rating?authSource=itrs_rating
 ```
 
-**What the Rate link gives you:** `request_id`, `request_code` and `type` as query parameters. Treat them as
+**What the Rate link gives you:** `code` (the request code; the form fills its queue number field from
+it), plus `request_code` (the same code), `request_id` and `type` as query parameters. Treat them as
 untrusted: anyone can type a URL. Always look the request up by its code:
 
 ```js
